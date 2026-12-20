@@ -237,8 +237,10 @@ services:
       CUENTAS_URL: ${PASIVOS_URL:-http://corepasivos:8110}
       # Buró de Crédito propio (gRPC). Aún no está en el compose: apunta afuera hasta desplegarlo.
       BURO_GRPC: ${BURO_GRPC:-host.docker.internal:9111}
-      # true mientras el Buró de Crédito no esté desplegado (perfil fijo, score 750)
-      BURO_SIMULADO: ${BURO_SIMULADO:-true}
+      # Buró del otro grupo por REST; true solo para pruebas sin Buró (score fijo 750)
+      BURO_SIMULADO: ${BURO_SIMULADO:-false}
+      BURO_URL: ${BURO_URL:-https://buro.104-196-109-214.sslip.io/core-buro/v1/api/v1}
+      BURO_ENTIDAD: ${BURO_ENTIDAD:-Banco Grupo B}
 
   saludcrediticia:
     <<: *backend
