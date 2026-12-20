@@ -1,0 +1,290 @@
+# BanQuitoLoans: todo el sistema en contenedores.
+#   Kong (gateway)        http://localhost:8000
+#   Kong Manager (GUI)    http://localhost:8002
+#   Frontend único        http://localhost:8080
+#
+# Uso:  docker compose up -d --build   (.env es opcional: sin él se usan los valores locales)
+# Las bases de datos de los microservicios NO están aquí: se leen de .env (tu PostgreSQL local
+# o Azure Database for PostgreSQL en la nube). Kong sí trae su propia BD (kong-db) para Kong Manager.
+name: banquito
+
+x-backend: &backend
+  restart: unless-stopped
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
+
+services:
+  # ---------------- Kong ----------------
+  kong-db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ${KONG_PG_DATABASE:-kong}
+      POSTGRES_USER: ${KONG_PG_USER:-kong}
+      POSTGRES_PASSWORD: ${KONG_PG_PASSWORD:-kong}
+    volumes:
+      - datos-kong:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${KONG_PG_USER:-kong} -d ${KONG_PG_DATABASE:-kong}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  kong-migraciones:
+    image: kong:3.9
+    command: sh -c "kong migrations bootstrap || kong migrations up"
+    depends_on:
+      kong-db:
+        condition: service_healthy
+    environment: &kong-env
+      KONG_DATABASE: postgres
+      KONG_PG_HOST: ${KONG_PG_HOST:-kong-db}
+      KONG_PG_PORT: ${KONG_PG_PORT:-5432}
+      KONG_PG_DATABASE: ${KONG_PG_DATABASE:-kong}
+      KONG_PG_USER: ${KONG_PG_USER:-kong}
+      KONG_PG_PASSWORD: ${KONG_PG_PASSWORD:-kong}
+      KONG_PG_SSL: ${KONG_PG_SSL:-off}
+    restart: on-failure
+
+  kong:
+    image: kong:3.9
+    depends_on:
+      kong-migraciones:
+        condition: service_completed_successfully
+    environment:
+      <<: *kong-env
+      KONG_PROXY_LISTEN: 0.0.0.0:8000
+      KONG_ADMIN_LISTEN: 0.0.0.0:8001
+      KONG_ADMIN_GUI_LISTEN: 0.0.0.0:8002
+      KONG_ADMIN_GUI_URL: ${KONG_ADMIN_GUI_URL:-http://localhost:8002}
+      # Los contenedores se recrean seguido: no guardar fallos de DNS en caché
+      KONG_DNS_STALE_TTL: "1"
+      KONG_DNS_NOT_FOUND_TTL: "1"
+      KONG_DNS_ERROR_TTL: "1"
+      # Al recrear un contenedor cambia su IP: volver a resolver seguido
+      KONG_DNS_VALID_TTL: "10"
+      KONG_PROXY_ACCESS_LOG: /dev/stdout
+      KONG_ADMIN_ACCESS_LOG: /dev/stdout
+      KONG_PROXY_ERROR_LOG: /dev/stderr
+      KONG_ADMIN_ERROR_LOG: /dev/stderr
+    ports:
+      - "8000:8000"
+      - "8001:8001"
+      - "8002:8002"
+    healthcheck:
+      test: ["CMD", "kong", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  # Carga servicios, rutas y CORS en Kong en cada arranque (idempotente).
+  # Si cambias algo en Kong Manager, pásalo también a kong/configurar-rutas.sh o se pisará al reiniciar.
+  kong-rutas:
+    image: curlimages/curl:8.11.1
+    depends_on:
+      kong:
+        condition: service_healthy
+    entrypoint: ["sh", "/configurar-rutas.sh"]
+    environment:
+      KONG_ADMIN: http://kong:8001
+      CORS_ORIGENES: ${CORS_ORIGENES:-http://localhost:5200,http://localhost:8080}
+    volumes:
+      - ./kong/configurar-rutas.sh:/configurar-rutas.sh:ro
+    restart: "no"
+
+  # Carga PAR-01..PAR-21 y los tramos de cartera en Parametrización en cada arranque (409 = ya existía).
+  datos-parametros:
+    image: curlimages/curl:8.11.1
+    depends_on:
+      kong-rutas:
+        condition: service_completed_successfully
+      parametrizacion:
+        condition: service_started
+    entrypoint: ["sh", "/cargar-parametros.sh"]
+    environment:
+      GATEWAY: http://kong:8000
+    volumes:
+      - ./datos-iniciales/cargar-parametros.sh:/cargar-parametros.sh:ro
+    restart: "no"
+
+  # ---------------- BD local de los microservicios ----------------
+  # Solo para correr en tu PC. En la nube las DB_URL_* de .env apuntan a Azure y este servicio no hace falta.
+  bd-banquito:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-123}
+    ports:
+      - "5440:5432"
+    volumes:
+      - ./bdd-local:/docker-entrypoint-initdb.d:ro
+      - datos-banquito:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # ---------------- Microservicios ----------------
+  identidad:
+    <<: *backend
+    build: ../IdentidadAcceso/backend
+    environment:
+      DB_URL: ${DB_URL_IDENTIDAD:-jdbc:postgresql://bd-banquito:5432/dbParametrizacionIdentidad}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-123}
+
+  parametrizacion:
+    <<: *backend
+    build: ../Parametrizacion/backend
+    environment:
+      DB_URL: ${DB_URL_PARAMETRIZACION:-jdbc:postgresql://bd-banquito:5432/dbParametrizacionIdentidad}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-123}
+
+  originacion:
+    <<: *backend
+    build: ../BanQuitoLoans-Originacion/backend
+    environment:
+      SPRING_PROFILES_ACTIVE: ${PERFIL:-default}
+      DB_URL: ${DB_URL_ORIGINACION:-jdbc:postgresql://bd-banquito:5432/dbOriginacionCartera}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-123}
+      PARAMETRIZACION_GRPC: parametrizacion:9108
+      IDENTIDAD_GRPC: identidad:9109
+      CARTERA_GRPC: cartera:9103
+      CONTABILIDAD_GRPC: contabilidad:9106
+      RIESGO_GRPC: ${RIESGO_GRPC:-riesgo:9102}
+      PASIVOS_URL: ${PASIVOS_URL:-http://corepasivos:8110}
+
+  cartera:
+    <<: *backend
+    build: ../GestionCartera/backend
+    environment:
+      DB_URL: ${DB_URL_CARTERA:-jdbc:postgresql://bd-banquito:5432/dbOriginacionCartera}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD_CARTERA:-1234}
+      CUENTAS_URL: ${PASIVOS_URL:-http://corepasivos:8110}
+      GRPC_PARAMETRIZACION: static://parametrizacion:9108
+      GRPC_ORIGINACION: static://originacion:9101
+      GRPC_CONTABILIDAD_EOD: static://contabilidad:9106
+      INTEGRACION_ORIGINACION: ${INTEGRACION:-grpc}
+      INTEGRACION_CONTABILIDAD_EOD: ${INTEGRACION:-grpc}
+      INTEGRACION_CUENTAS: ${INTEGRACION_CUENTAS:-rest}
+
+  recaudacion:
+    <<: *backend
+    build: ../BanQuitoLoans-RecaudacionCobro/backend
+    environment:
+      SPRING_PROFILES_ACTIVE: ${PERFIL:-default}
+      DB_URL: ${DB_URL_RECAUDACION:-jdbc:postgresql://bd-banquito:5432/dbCobranza}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-123}
+      PARAMETRIZACION_GRPC: parametrizacion:9108
+      IDENTIDAD_GRPC: identidad:9109
+      CARTERA_GRPC: cartera:9103
+      CONTABILIDAD_GRPC: contabilidad:9106
+      PASIVOS_URL: ${PASIVOS_URL:-http://corepasivos:8110}
+      RECAUDACION_NOVEDADES: /app/novedades
+      DEBITO_PROGRAMACION: "-"
+    volumes:
+      - novedades-recaudacion:/app/novedades
+
+  contabilidad:
+    <<: *backend
+    build: ../ContabilidadEOD/backend
+    environment:
+      DB_URL: ${DB_URL_CONTABILIDAD:-jdbc:postgresql://bd-banquito:5432/dbContabilidad}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD_CONTABILIDAD:-1234}
+      GRPC_GESTION_CARTERA: static://cartera:9103
+      GRPC_RECAUDACION_COBRO: static://recaudacion:9104
+      GRPC_SALUD_CREDITICIA: static://saludcrediticia:9105
+      INTEGRACION_GESTION_CARTERA: ${INTEGRACION:-grpc}
+      INTEGRACION_RECAUDACION_COBRO: ${INTEGRACION:-grpc}
+      INTEGRACION_SALUD_CREDITICIA: ${INTEGRACION:-grpc}
+
+  reportes:
+    <<: *backend
+    build: ../BanQuitoLoans-ReportesIndicadores/backend
+    environment:
+      SPRING_PROFILES_ACTIVE: ${PERFIL:-default}
+      PARAMETRIZACION_GRPC: parametrizacion:9108
+      IDENTIDAD_GRPC: identidad:9109
+      CARTERA_GRPC: cartera:9103
+      RECAUDACION_GRPC: recaudacion:9104
+
+  corepasivos:
+    <<: *backend
+    build: ../BanQuitoLoans-CorePasivos/backend
+    environment:
+      DB_URL: ${DB_URL_PASIVOS:-jdbc:postgresql://bd-banquito:5432/dbPasivos}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-123}
+
+  riesgo:
+    <<: *backend
+    build: ../BanQuitoLoans-EvaluacionRiesgo/backend
+    environment:
+      HTTP_ADDRESS: 0.0.0.0
+      GRPC_ADDRESS: 0.0.0.0
+      DB_URL: ${DB_URL_RIESGO:-jdbc:postgresql://bd-banquito:5432/dbOriginacionCartera}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-123}
+      IDENTIDAD_GRPC: identidad:9109
+      PARAMETROS_GRPC: parametrizacion:9108
+      CUENTAS_URL: ${PASIVOS_URL:-http://corepasivos:8110}
+      # Buró de Crédito propio (gRPC). Aún no está en el compose: apunta afuera hasta desplegarlo.
+      BURO_GRPC: ${BURO_GRPC:-host.docker.internal:9111}
+      # true mientras el Buró de Crédito no esté desplegado (perfil fijo, score 750)
+      BURO_SIMULADO: ${BURO_SIMULADO:-true}
+
+  saludcrediticia:
+    <<: *backend
+    build: ../BanQuitoLoans-SaludCrediticia/backend
+    environment:
+      DB_URL: ${DB_URL_SALUD:-jdbc:postgresql://bd-banquito:5432/dbCobranza}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-123}
+      PARAMETRIZACION_GRPC_HOST: parametrizacion
+      PARAMETRIZACION_GRPC_PORT: "9108"
+      CARTERA_GRPC_HOST: cartera
+      CARTERA_GRPC_PORT: "9103"
+
+  rag:
+    <<: *backend
+    build: ../RAG/BanQuitoLoans-AsistenteRag/backend
+    environment:
+      RAG_DB_HOST: ${RAG_DB_HOST:-host.docker.internal}
+      RAG_DB_PORT: ${RAG_DB_PORT:-5433}
+      RAG_DB_NAME: ${RAG_DB_NAME:-banquito_rag}
+      RAG_DB_USER: ${RAG_DB_USER:-rag}
+      RAG_DB_PASSWORD: ${RAG_DB_PASSWORD:-cambia-esta-clave}
+      RAG_CLIENT_USER: ${RAG_CLIENT_USER:-cliente}
+      RAG_CLIENT_PASSWORD: ${RAG_CLIENT_PASSWORD:-cambia-esta-clave-cliente}
+      RAG_ANALYST_USER: ${RAG_ANALYST_USER:-analista}
+      RAG_ANALYST_PASSWORD: ${RAG_ANALYST_PASSWORD:-cambia-esta-clave-analista}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      RAG_IDENTIDAD_URL: http://identidad:8109
+    volumes:
+      - documentos-rag:/app/data
+
+  # ---------------- Frontend único ----------------
+  frontend:
+    build:
+      context: ..
+      dockerfile: frontend-banquito/Dockerfile
+    environment:
+      GATEWAY_URL: http://kong:8000
+    depends_on:
+      - kong
+    ports:
+      - "8080:80"
+    restart: unless-stopped
+
+volumes:
+  datos-banquito:
+  datos-kong:
+  novedades-recaudacion:
+  documentos-rag:
