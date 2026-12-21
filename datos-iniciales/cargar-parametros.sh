@@ -51,9 +51,10 @@ param PAR-20 NUMERICO MESES    3       "Periodo máximo de gracia parcial en Ree
 param PAR-21 NUMERICO MINUTOS  60      "Intervalo de reintento de cobro en Pasivos"
 
 echo "Tramos de cartera (PAR-13):"
-# Códigos alineados con los que usa Reportes (AL_DIA, MORA_1, MORA_2); día 91 cuentas de orden, 181 castigo.
+# Códigos alineados con los que usa Reportes (AL_DIA, MORA_1, MORA_2); día 31 sube al 25 %, día 91 cuentas de orden, 181 castigo.
 tramo AL_DIA     0   0   0.01 DEVENGA
-tramo MORA_1     1   90  0.20 DEVENGA
+tramo MORA_1     1   30  0.05 DEVENGA
+tramo MORA_1B    31  90  0.25 DEVENGA
 tramo MORA_2     91  180 0.60 CUENTAS_ORDEN
 tramo CASTIGADA  181 -   1.00 CASTIGO
 echo "Listo (201 = creado; 409 = ya existía)."

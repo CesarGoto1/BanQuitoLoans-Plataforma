@@ -268,6 +268,7 @@ services:
       RAG_ANALYST_USER: ${RAG_ANALYST_USER:-analista}
       RAG_ANALYST_PASSWORD: ${RAG_ANALYST_PASSWORD:-cambia-esta-clave-analista}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_CHAT_MODEL: ${OLLAMA_CHAT_MODEL:-qwen3:8b}
       RAG_IDENTIDAD_URL: http://identidad:8109
     volumes:
       - documentos-rag:/app/data
