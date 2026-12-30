@@ -13,7 +13,7 @@ CREATE TABLE "originacionCartera"."solicitudes" (
   "teaReferencial" numeric(5,4) NOT NULL CHECK ("teaReferencial">=0 AND "teaReferencial"<=1),
   "teaAsignada" numeric(5,4) CHECK ("teaAsignada">=0 AND "teaAsignada"<=1),
   "uuidDictamenRiesgo" UUID,
-  "estadoSolicitud" VARCHAR(20) NOT NULL DEFAULT 'REGISTRADA' CHECK ("estadoSolicitud" IN ('REGISTRADA','APROBADA','RECHAZADA')),
+  "estadoSolicitud" VARCHAR(20) NOT NULL DEFAULT 'REGISTRADA' CHECK ("estadoSolicitud" IN ('REGISTRADA','PENDIENTE','APROBADA','RECHAZADA','DESEMBOLSADA')),
   "fechaSolicitud" date NOT NULL,
   "cuotaEvaluacionReferencial" numeric(10,2) NOT NULL CHECK ("cuotaEvaluacionReferencial">0),
   "cuotaEvaluacionDefinitiva" numeric(10,2),

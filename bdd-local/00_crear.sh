@@ -22,6 +22,8 @@ crear dbContabilidad
 crear dbPasivos
 
 cargar dbParametrizacionIdentidad "" 10_param_identidad.sql
+cargar dbParametrizacionIdentidad "" 11_identidad_buro_prueba.sql
+cargar dbParametrizacionIdentidad "" 12_identidad_poblacion.sql
 cargar dbOriginacionCartera "" 20_originacion.sql
 cargar dbOriginacionCartera originacionCartera 21_cartera.sql
 cargar dbOriginacionCartera "" 22_cartera_datos.sql
@@ -34,3 +36,5 @@ cargar dbContabilidad "" 41_contabilidad_datos.sql
 cargar dbPasivos "" 50_pasivos.sql
 cargar dbPasivos "" 51_pasivos_datos.sql
 cargar dbPasivos "" 52_pasivos_escenario.sql
+cargar dbPasivos "" 53_pasivos_buro_prueba.sql
+cargar dbPasivos "" 54_pasivos_poblacion.sql
