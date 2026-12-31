@@ -239,7 +239,7 @@ services:
       CUENTAS_URL: ${PASIVOS_URL:-http://corepasivos:8110}
       # Buró AndesScore (externo) por REST. La URL va en el .env; sin ella la solicitud queda PENDIENTE.
       BURO_URL: ${BURO_URL:-}
-      BURO_ENTIDAD: ${BURO_ENTIDAD:-Banco Grupo B}
+      BURO_ENTIDAD: ${BURO_ENTIDAD:-BANCO_GRUPO_B}
       # Timeout del Buró (BUR-PAR-06: 3 s). ESPERA_MS sigue siendo el de Core de Pasivos.
       BURO_ESPERA_MS: ${BURO_ESPERA_MS:-3000}
       # true solo para pruebas sin Buró (score fijo 750)
