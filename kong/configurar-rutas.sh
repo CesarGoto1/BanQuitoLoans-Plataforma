@@ -46,7 +46,7 @@ servicio rag             "${URL_RAG:-http://rag:8112}"
 echo "Registrando rutas..."
 ruta identidad       /api/sesiones /api/analista/usuarios /api/analista/roles
 ruta originacion     /api/solicitudes-credito /api/simulaciones-prestamo /api/limites-credito /api/analista/solicitudes
-ruta cartera         /api/operaciones /api/analista/operaciones /api/analista/desembolsos
+ruta cartera         /api/operaciones /api/analista/operaciones /api/analista/desembolsos /api/analista/reportes-buro
 ruta recaudacion     /api/analista/archivos-recaudacion /api/analista/debitos-preventivos
 ruta contabilidad    /api/fecha-negocio /api/analista/cierres-dia /api/analista/asientos /api/analista/cuadre /api/analista/cuentas-contables /api/analista/provisiones
 ruta reportes        /api/analista/reportes

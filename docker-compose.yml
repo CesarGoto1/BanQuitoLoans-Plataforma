@@ -129,7 +129,7 @@ services:
   # ---------------- Microservicios ----------------
   identidad:
     <<: *backend
-    build: ../IdentidadAcceso/backend
+    build: ../BanQuitoLoans-IdentidadAcceso/backend
     environment:
       DB_URL: ${DB_URL_IDENTIDAD:-jdbc:postgresql://bd-banquito:5432/dbParametrizacionIdentidad}
       DB_USER: ${DB_USER:-postgres}
@@ -137,7 +137,7 @@ services:
 
   parametrizacion:
     <<: *backend
-    build: ../Parametrizacion/backend
+    build: ../BanQuitoLoans-Parametrizacion/backend
     environment:
       DB_URL: ${DB_URL_PARAMETRIZACION:-jdbc:postgresql://bd-banquito:5432/dbParametrizacionIdentidad}
       DB_USER: ${DB_USER:-postgres}
@@ -156,11 +156,13 @@ services:
       CARTERA_GRPC: cartera:9103
       CONTABILIDAD_GRPC: contabilidad:9106
       RIESGO_GRPC: ${RIESGO_GRPC:-riesgo:9102}
+      # Plazo de la llamada a Riesgo: debe cubrir el Buró (3 s) más el saldo promedio de Pasivos
+      GRPC_PLAZO_RIESGO_SEGUNDOS: ${GRPC_PLAZO_RIESGO_SEGUNDOS:-10}
       PASIVOS_URL: ${PASIVOS_URL:-http://corepasivos:8110}
 
   cartera:
     <<: *backend
-    build: ../GestionCartera/backend
+    build: ../GestionCartera/BanQuitoLoans-GestionCartera/backend
     environment:
       DB_URL: ${DB_URL_CARTERA:-jdbc:postgresql://bd-banquito:5432/dbOriginacionCartera}
       DB_USER: ${DB_USER:-postgres}
@@ -172,6 +174,10 @@ services:
       INTEGRACION_ORIGINACION: ${INTEGRACION:-grpc}
       INTEGRACION_CONTABILIDAD_EOD: ${INTEGRACION:-grpc}
       INTEGRACION_CUENTAS: ${INTEGRACION_CUENTAS:-rest}
+      # Reporte mensual de obligaciones (POST /cargas del Buró)
+      BURO_URL: ${BURO_URL:-}
+      BURO_ENTIDAD: ${BURO_ENTIDAD:-BANCO_GRUPO_B}
+      BURO_CARGA_ESPERA_MS: ${BURO_CARGA_ESPERA_MS:-30000}
 
   recaudacion:
     <<: *backend
@@ -193,7 +199,7 @@ services:
 
   contabilidad:
     <<: *backend
-    build: ../ContabilidadEOD/backend
+    build: ../CantabilidadEOD/BanQuitoLoans-ContabilidadEod/backend
     environment:
       DB_URL: ${DB_URL_CONTABILIDAD:-jdbc:postgresql://bd-banquito:5432/dbContabilidad}
       DB_USER: ${DB_USER:-postgres}
@@ -235,12 +241,13 @@ services:
       IDENTIDAD_GRPC: identidad:9109
       PARAMETROS_GRPC: parametrizacion:9108
       CUENTAS_URL: ${PASIVOS_URL:-http://corepasivos:8110}
-      # Buró de Crédito propio (gRPC). Aún no está en el compose: apunta afuera hasta desplegarlo.
-      BURO_GRPC: ${BURO_GRPC:-host.docker.internal:9111}
-      # Buró del otro grupo por REST; true solo para pruebas sin Buró (score fijo 750)
+      # Buró AndesScore (externo) por REST. La URL va en el .env; sin ella la solicitud queda PENDIENTE.
+      BURO_URL: ${BURO_URL:-}
+      BURO_ENTIDAD: ${BURO_ENTIDAD:-BANCO_GRUPO_B}
+      # Timeout del Buró (BUR-PAR-06: 3 s). ESPERA_MS sigue siendo el de Core de Pasivos.
+      BURO_ESPERA_MS: ${BURO_ESPERA_MS:-3000}
+      # true solo para pruebas sin Buró (score fijo 750)
       BURO_SIMULADO: ${BURO_SIMULADO:-false}
-      BURO_URL: ${BURO_URL:-https://buro.104-196-109-214.sslip.io/core-buro/v1/api/v1}
-      BURO_ENTIDAD: ${BURO_ENTIDAD:-Banco Grupo B}
 
   saludcrediticia:
     <<: *backend
@@ -277,7 +284,7 @@ services:
   frontend:
     build:
       context: ..
-      dockerfile: frontend-banquito/Dockerfile
+      dockerfile: BanQuitoLoans-Frontend/Dockerfile
     environment:
       GATEWAY_URL: http://kong:8000
     depends_on:

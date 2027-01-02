@@ -1,1 +1,5 @@
 ﻿.env
+datos-buro/salida/
+datos-buro/*.py
+*.zip
+__pycache__/
